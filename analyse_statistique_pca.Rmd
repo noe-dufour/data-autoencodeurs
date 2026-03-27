@@ -1,0 +1,268 @@
+---
+title: "Analyse_ACP.Rmd"
+author: "Ewen Crepin, Cyrian Revel--Hidalgo, Kosso Adoum Kosso,\ Noé Dufour, Ethan
+  Bochereau, Clovis Retif"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+# ACP en faisant les calculs a la mains
+### 1. CHARGEMENT ET PRÉPARATION DES DONNÉES
+```{r,echo = TRUE, warning = FALSE, message = FALSE}
+library(readxl)
+library(dplyr)
+library(FactoMineR)
+library(factoextra)
+```
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# Importation des données
+data <- read.csv("atmo_polluants_Périgueux.csv")
+
+# Sélection uniquement des colonnes numériques
+df_num <- data %>% select(where(is.numeric))
+
+# Suppression de la colonne contenant des données manquantes.
+df_num <- select(df_num, !PM2.5)
+df_num <- na.omit(df_num)
+
+# Aperçu des premières lignes
+head(df_num)
+```
+
+### 2. STANDARDISATION DES DONNÉES
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# On centre et réduit les coordonnées car elles ne possèdent pas la même unité
+df_centre <- scale(df_num, center = TRUE, scale = TRUE)
+```
+
+### 3. CALCUL MATHÉMATIQUE DE L'ACP 
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# Calcul de la matrice de covariance (sur données centrées-réduites)
+mat_cor <- cov(df_centre)
+
+# Diagonalisation pour obtenir valeurs et vecteurs propres
+res_eigen <- eigen(mat_cor)
+valeurs_propres  <- res_eigen$values
+vecteurs_propres <- res_eigen$vectors
+
+# Calcul de l'inertie (% d'information expliquée par chaque axe)
+inertie <- (valeurs_propres / sum(valeurs_propres)) * 100
+
+# Affichage de l'inertie sous forme d'éboulis
+barplot(inertie, names.arg = paste("Axe", 1:length(inertie)), 
+        main = "Eboulis des valeurs propres (Inertie)",
+        ylab = "% de variance expliquée", 
+        col = "lightblue", border = NA)
+```
+
+### 4. Projection des Individus
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# Calcul des Scores (Coordonnées des jours sur les nouveaux axes)
+scores <- as.matrix(df_centre) %*% vecteurs_propres
+
+# Création du graphique
+plot(scores[,1], scores[,2],
+     xlab = paste0("Axe 1 (", round(inertie[1],1), "%)"),
+     ylab = paste0("Axe 2 (", round(inertie[2],1), "%)"),
+     main = "Projection des individus & Axe principal",
+     pch = 20, col = rgb(0, 0, 1, 0.4),
+     cex = 1.2)
+
+# Ajout des axes et légende
+abline(h=0, v=0, lty=2)
+legend("topleft", 
+       legend=c("Individus (Relevés)"),
+       col=c("blue"), 
+       pch=c(20), 
+       cex = 0.8)
+```
+
+### 5. Analyse des Contributions (Variables)
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# Calcul des coordonnées des variables (Corrélation variable-axe)
+coord_var <- vecteurs_propres %*% diag(sqrt(valeurs_propres))
+rownames(coord_var) <- colnames(df_num)
+colnames(coord_var) <- paste0("Axe", 1:ncol(coord_var))
+
+# On définit 'chargements' pour la suite (nécessaire pour le cercle)
+chargements <- coord_var
+
+# Calcul des CONTRIBUTIONS (en %)
+contributions <- t(t(coord_var^2) / valeurs_propres) * 100
+
+top_axe1 <- sort(contributions[,1], decreasing = TRUE)
+
+# Ajustement des marges pour lire les étiquettes verticales
+par(mar=c(7,4,4,2)) 
+barplot(top_axe1,
+        main = paste0("Contributions à l'Axe 1 (Inertie : ", round(inertie[1],1), "%)"),
+        ylab = "Contribution (%)",
+        col = "firebrick",
+        las = 2,
+        cex.names = 0.8)
+
+top_axe2 <- sort(contributions[,2], decreasing = TRUE)
+
+par(mar=c(7,4,4,2))
+barplot(top_axe2,
+        main = paste0("Contributions à l'Axe 2 (Inertie : ", round(inertie[2],1), "%)"),
+        ylab = "Contribution (%)",
+        col = "steelblue",
+        las = 2,
+        cex.names = 0.8)
+```
+
+### 6. Cercle des Corrélations
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# Identification des 2 variables les plus importantes pour les colorier en rouge
+longueurs <- sqrt(chargements[,1]^2 + chargements[,2]^2)
+indices_top2 <- order(longueurs, decreasing = TRUE)[1:2]
+
+# Gestion des couleurs
+couleurs_fleches <- rep("grey70", nrow(chargements))
+couleurs_fleches[indices_top2] <- "firebrick" 
+
+# Tracé du cercle
+plot(chargements[,1], chargements[,2], 
+     xlim=c(-1, 1), ylim=c(-1, 1), 
+     type="n",
+     asp = 1,
+     xlab=paste0("Axe 1 (", round(inertie[1],1), "%)"), 
+     ylab=paste0("Axe 2 (", round(inertie[2],1), "%)"), 
+     main="Cercle des corrélations")
+
+# Ajout du cercle unité et des axes
+symbols(0, 0, circles=1, add=TRUE, inches=FALSE, fg="black")
+abline(h=0, v=0, lty=2)
+
+# Ajout des flèches et du texte
+arrows(0, 0, chargements[,1], chargements[,2], length=0.1, col=couleurs_fleches, lwd=2)
+text(chargements[,1], chargements[,2], labels=rownames(chargements), pos=3, col=couleurs_fleches)
+```
+
+### 7. COMPARAISON AVEC BRUIT BLANC
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+n_ind <- 8800 # Nombre d'individus
+n_var <- 24  # Nombre de variables
+
+mat_random <- matrix(rnorm(n_ind * n_var), nrow = n_ind, ncol = n_var)
+
+# On applique exactement la même recette que pour vos données
+mat_random_cr <- scale(mat_random, center = TRUE, scale = TRUE)
+cor_random    <- cor(mat_random_cr)
+eigen_random  <- eigen(cor_random)
+
+# Calcul de l'inertie (%) pour le jeu aléatoire
+inertie_random <- (eigen_random$values / sum(eigen_random$values)) * 100
+
+# On limite l'axe X au nombre de variables de votre jeu réel pour que ce soit lisible
+nb_axes_a_afficher <- length(inertie) 
+y_max <- max(c(inertie, inertie_random[1:nb_axes_a_afficher]))
+plot(inertie, 
+     type = "b", pch = 19, col = "blue", lwd = 2,
+     ylim = c(0, y_max),
+     xlab = "Axes (Composantes)", 
+     ylab = "% d'Inertie",
+     main = "Comparaison : Périgueux (Bleu) vs Aléatoire (Gris)")
+
+# Ajout de la courbe aléatoire (Le "Bruit de fond")
+lines(inertie_random[1:nb_axes_a_afficher], type = "b", pch = 1, col = "grey50", lty = 2)
+
+# Légende
+legend("topright", 
+       legend = c("Données Périgueux (Signal)", "Simulation Aléatoire (Bruit)"),
+       col = c("blue", "grey50"), 
+       lty = c(1, 2), pch = c(19, 1), lwd = c(2, 1))
+
+scores_random <- as.matrix(mat_random_cr) %*% vecteurs_propres
+# Plot des individus de Périgueux
+plot(scores[,1], scores[,2],
+     xlab = paste0("Axe 1"), ylab = paste0("Axe 2"),
+     main = "Projection des individus & Axe principal",
+     pch = 20, cex = 1)
+abline(h=0, v=0, lty=2)
+
+legend("topright", 
+       legend = "Données Périgueux",
+       col = "black", 
+       pch = 20, pt.cex = 1)
+
+# On ajoute sur le graphique les points aléatoires
+plot(scores_random[,1], scores_random[,2], 
+     xlab = paste0("Axe 1"), ylab = paste0("Axe 2"),
+     main = "Projection des individus & Axe principal Random",
+     pch = 20, cex = 1)
+abline(h=0, v=0, lty=2)
+
+# On met à jour la légende
+legend("topright", 
+       legend = "Données Random",
+       col = "black", 
+       pch = 20, pt.cex = 1.2)
+```
+
+# ACP en utilisant FactoMiner
+
+### 1. CALCUL DE L'ACP ET AFFICHAGE DE L'INERTIE
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# On effectue l'ACP
+res.pca <- PCA(df_num, graph = FALSE)
+
+# On affiche l'inertie de tous les paramètres
+fviz_eig(res.pca, addlabels = TRUE, ylim = c(0, 50))
+```
+
+### 2. AFFICHAGE DU CERCLE DE CORRÉLATION
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# On affiche le cercle des corrélations
+fviz_pca_var(res.pca,
+             col.var = "contrib",
+             gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+             repel = TRUE)
+```
+
+### 3. AFFICHAGE DE LA PROJECTION DES INDIVIDUS
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# On affiche la projection des individus
+fviz_pca_ind(res.pca,
+             col.ind = "cos2",
+             gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+             label= "none")
+```
+
+### 4. CRÉATION D'UN GRAPH FUSIONNANT LES DEUX PRÉCÉDENTS
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# On créer un graphe supperposé
+fviz_pca_biplot(res.pca, label= "none",
+                col.var = "#2E9FDF",
+                col.ind = "#696969")
+```
+
+### 5. Analyse des Contributions (Variables)
+
+```{r,echo = TRUE, warning = FALSE, message = TRUE}
+# Graphique des contributions pour l'Axe 1
+fviz_contrib(res.pca, 
+             choice = "var",  
+             axes = 1,        
+             fill = "steelblue", color = "black", 
+             title = "Contribution des variables à l'Axe 1")
+
+# Graphique des contributions pour l'Axe 2
+fviz_contrib(res.pca, 
+             choice = "var", 
+             axes = 2, 
+             fill = "firebrick", color = "black",
+             title = "Contribution des variables à l'Axe 2")
+```
