@@ -1,4 +1,4 @@
-# Dimensionality Reduction : PCA vs Autoencoders
+# # Réduction de Dimension : ACP vs Autoencodeurs
 
 Ce projet explore et compare différentes techniques de réduction de dimension appliquées à des données environnementales réelles (concentration de polluants atmosphériques à Périgueux). 
 
